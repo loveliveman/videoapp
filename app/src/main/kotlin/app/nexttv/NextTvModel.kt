@@ -3,6 +3,7 @@ package app.nexttv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.nexttv.domain.Catalog
+import app.nexttv.domain.CatalogCategory
 import app.nexttv.domain.CatalogPage
 import app.nexttv.domain.Episode
 import app.nexttv.domain.Film
@@ -44,6 +45,9 @@ data class ScreenState(
     val browse: CatalogState = CatalogState(),
     val page: CatalogPage? = null,
     val browseSource: Source? = null,
+    val browseCategories: List<CatalogCategory> = emptyList(),
+    val browseCategoryId: String? = null,
+    val browsePage: Int = 1,
     val playback: PlaybackState? = null,
 )
 
@@ -53,6 +57,7 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
     val state = mutableState.asStateFlow()
     private var searchJob: Job? = null
     private var browseJob: Job? = null
+    private var categoriesJob: Job? = null
     private var detailJob: Job? = null
 
     fun search(query: String) {
@@ -79,14 +84,35 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
         }
     }
 
-    fun browse(source: Source, page: Int = 1) {
+    fun browse(source: Source, page: Int = 1, categoryId: String? = null) {
+        val sourceChanged = source != state.value.browseSource
         browseJob?.cancel()
         mutableState.update {
-            it.copy(browse = CatalogState(busy = true, submitted = true), browseSource = source, page = null)
+            it.copy(
+                browse = CatalogState(busy = true, submitted = true),
+                browseSource = source,
+                browseCategories = if (sourceChanged) emptyList() else it.browseCategories,
+                browseCategoryId = categoryId,
+                browsePage = page,
+                page = null,
+            )
+        }
+        if (sourceChanged) {
+            categoriesJob?.cancel()
+            categoriesJob = viewModelScope.launch {
+                val categories = try {
+                    catalog.categories(source)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                mutableState.update { it.copy(browseCategories = categories) }
+            }
         }
         browseJob = viewModelScope.launch {
             try {
-                val result = catalog.browse(source, page)
+                val result = catalog.browse(source, page, categoryId)
                 mutableState.update { it.copy(browse = CatalogState(result.films, submitted = true), page = result) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -179,9 +205,21 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
 
     private fun updateSources(sources: List<Source>) {
         browseJob?.cancel()
+        categoriesJob?.cancel()
         searchJob?.cancel()
         library.saveSources(sources)
-        mutableState.update { it.copy(sources = sources, search = CatalogState(), browse = CatalogState(), page = null, browseSource = null) }
+        mutableState.update {
+            it.copy(
+                sources = sources,
+                search = CatalogState(),
+                browse = CatalogState(),
+                page = null,
+                browseSource = null,
+                browseCategories = emptyList(),
+                browseCategoryId = null,
+                browsePage = 1,
+            )
+        }
     }
 }
 

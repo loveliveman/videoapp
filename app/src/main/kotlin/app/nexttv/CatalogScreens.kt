@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -106,7 +109,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("无限观影", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onBrowse) { Text("浏览源") }
+                TextButton(onClick = onBrowse) { Text("资源库") }
             }
         }
         wide {
@@ -151,13 +154,19 @@ fun HomeScreen(
 fun BrowseScreen(
     state: ScreenState,
     onBack: () -> Unit,
-    onBrowse: (Source, Int) -> Unit,
+    onBrowse: (Source, Int, String?) -> Unit,
     onFilm: (Film) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    val first = state.sources.firstOrNull()
-    LaunchedEffect(first, state.browseSource) {
-        if (state.browseSource == null && first != null) onBrowse(first, 1)
+    val defaultSource = state.sources.firstOrNull { it.name == "天涯资源" }
+        ?: state.sources.firstOrNull()
+    val source = state.browseSource
+    val grid = rememberLazyGridState()
+    LaunchedEffect(defaultSource, source) {
+        if (source == null && defaultSource != null) onBrowse(defaultSource, 1, null)
+    }
+    LaunchedEffect(source, state.browseCategoryId, state.browsePage) {
+        grid.scrollToItem(0)
     }
     if (picking) {
         Dialog(onDismissRequest = { picking = false }) {
@@ -198,7 +207,7 @@ fun BrowseScreen(
                                     .background(if (selected) colors.primaryContainer else colors.surface)
                                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                         picking = false
-                                        onBrowse(source, 1)
+                                        onBrowse(source, 1, null)
                                     }).padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -222,6 +231,7 @@ fun BrowseScreen(
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(145.dp),
+        state = grid,
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -229,8 +239,7 @@ fun BrowseScreen(
         wide {
             Column {
                 TextButton(onClick = onBack) { Text("‹ 返回") }
-                SectionTitle("源浏览")
-                OutlinedButton(onClick = { picking = true }, enabled = first != null) {
+                OutlinedButton(onClick = { picking = true }, enabled = defaultSource != null) {
                     Text(
                         state.browseSource?.name ?: "选择视频源",
                         modifier = Modifier.weight(1f, fill = false),
@@ -242,15 +251,45 @@ fun BrowseScreen(
                 }
             }
         }
-        if (first == null) wide { Text("请在设置中添加视频源") }
+        if (defaultSource == null) wide { Text("请在设置中添加视频源") }
+        if (source != null) wide {
+            key(source.url) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = state.browseCategoryId == null,
+                            onClick = { if (state.browseCategoryId != null) onBrowse(source, 1, null) },
+                            label = { Text("全部") },
+                        )
+                    }
+                    items(state.browseCategories, key = { it.id }) { category ->
+                        val selected = state.browseCategoryId == category.id
+                        FilterChip(
+                            selected = selected,
+                            onClick = { if (!selected) onBrowse(source, 1, category.id) },
+                            label = { Text(category.name) },
+                        )
+                    }
+                }
+            }
+        }
         catalogResults(state.browse, onFilm)
+        if (source != null && state.browse.message != null) wide {
+            TextButton(onClick = { onBrowse(source, state.browsePage, state.browseCategoryId) }) { Text("重试") }
+        }
         val page = state.page
-        val source = state.browseSource
         if (page != null && source != null) wide {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = page.page > 1, onClick = { onBrowse(source, page.page - 1) }) { Text("上一页") }
+                TextButton(enabled = page.page > 1, onClick = {
+                    onBrowse(source, page.page - 1, state.browseCategoryId)
+                }) { Text("上一页") }
                 Text("${page.page} / ${page.pageCount}")
-                TextButton(enabled = page.page < page.pageCount, onClick = { onBrowse(source, page.page + 1) }) { Text("下一页") }
+                TextButton(enabled = page.page < page.pageCount, onClick = {
+                    onBrowse(source, page.page + 1, state.browseCategoryId)
+                }) { Text("下一页") }
             }
         }
     }

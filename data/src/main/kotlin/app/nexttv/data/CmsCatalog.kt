@@ -2,6 +2,7 @@ package app.nexttv.data
 
 import android.text.Html
 import app.nexttv.domain.Catalog
+import app.nexttv.domain.CatalogCategory
 import app.nexttv.domain.CatalogPage
 import app.nexttv.domain.Film
 import app.nexttv.domain.FilmDetail
@@ -30,8 +31,22 @@ class CmsCatalog : Catalog {
     override suspend fun search(source: Source, query: String): List<Film> =
         films(request(source, "wd" to query), source)
 
-    override suspend fun browse(source: Source, page: Int): CatalogPage {
-        val response = request(source, "pg" to page.toString())
+    override suspend fun categories(source: Source): List<CatalogCategory> {
+        val entries = request(source).get("class")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: return emptyList()
+        return entries.mapNotNull { entry ->
+            if (!entry.isJsonObject) return@mapNotNull null
+            val item = entry.asJsonObject
+            val id = item.text("type_id").trim()
+            val name = item.text("type_name").trim()
+            if (id.isBlank() || name.isBlank()) null else CatalogCategory(id, name)
+        }.distinctBy(CatalogCategory::id)
+    }
+
+    override suspend fun browse(source: Source, page: Int): CatalogPage = browse(source, page, null)
+
+    override suspend fun browse(source: Source, page: Int, categoryId: String?): CatalogPage {
+        val response = request(source, "pg" to page.toString(), categoryId)
         val pageCount = response.text("pagecount").toIntOrNull()?.coerceAtLeast(1) ?: 1
         return CatalogPage(films(response, source), page, pageCount)
     }
@@ -54,10 +69,19 @@ class CmsCatalog : Catalog {
         )
     }
 
-    private suspend fun request(source: Source, parameter: Pair<String, String>): JsonObject {
+    private suspend fun request(
+        source: Source,
+        parameter: Pair<String, String>? = null,
+        categoryId: String? = null,
+    ): JsonObject {
         val url = source.url.toHttpUrl().newBuilder()
-            .setQueryParameter("ac", "detail")
-            .setQueryParameter(parameter.first, parameter.second)
+            .apply {
+                if (parameter != null) {
+                    setQueryParameter("ac", "detail")
+                    setQueryParameter(parameter.first, parameter.second)
+                }
+                if (categoryId != null) setQueryParameter("t", categoryId)
+            }
             .build()
         val request = Request.Builder().url(url)
             .header("Accept", "application/json, text/plain, */*")
@@ -86,7 +110,9 @@ class CmsCatalog : Catalog {
             val raw = body.trim().removePrefix("\uFEFF").trim()
             val payload = jsonp.matchEntire(raw)?.groupValues?.get(1) ?: raw
             val parsed = JsonParser.parseString(payload)
-            if (!parsed.isJsonObject || parsed.asJsonObject.get("list")?.isJsonArray != true) {
+            if (!parsed.isJsonObject ||
+                (parameter != null && parsed.asJsonObject.get("list")?.isJsonArray != true)
+            ) {
                 throw IOException("视频源返回了不兼容的数据")
             }
             parsed.asJsonObject

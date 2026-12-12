@@ -28,9 +28,12 @@ data class WatchRecord(val film: Film, val episode: Episode, val positionMs: Lon
 interface Catalog {
     suspend fun search(source: Source, query: String): List<Film>
     suspend fun browse(source: Source, page: Int): CatalogPage
+    suspend fun categories(source: Source): List<CatalogCategory> = emptyList()
+    suspend fun browse(source: Source, page: Int, categoryId: String?): CatalogPage = browse(source, page)
     suspend fun detail(film: Film): FilmDetail
 }
 
+data class CatalogCategory(val id: String, val name: String)
 data class CatalogPage(val films: List<Film>, val page: Int, val pageCount: Int)
 data class SearchResult(val films: List<Film>, val failedSources: List<String>)
 
