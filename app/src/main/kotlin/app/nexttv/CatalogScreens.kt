@@ -1,0 +1,342 @@
+package app.nexttv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import app.nexttv.domain.Film
+import app.nexttv.domain.Source
+import app.nexttv.domain.WatchRecord
+import coil.compose.AsyncImage
+
+@Composable
+fun HomeScreen(
+    state: ScreenState,
+    onSearch: (String) -> Unit,
+    bottomPadding: Dp,
+    onBrowse: () -> Unit,
+    onFilm: (Film) -> Unit,
+    onResume: (WatchRecord) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val grid = rememberLazyGridState()
+    val submit = {
+        if (query.isNotBlank()) {
+            focus.clearFocus()
+            onSearch(query)
+        }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(145.dp),
+        state = grid,
+        contentPadding = PaddingValues(bottom = bottomPadding),
+        modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        wide {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("无限观影", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onBrowse) { Text("浏览源") }
+            }
+        }
+        wide {
+            val hero = RoundedCornerShape(24.dp)
+            Column(
+                Modifier.fillMaxWidth().clip(hero).background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFFFFD9B7), Color(0xFFF9EBD8), Color(0xFFEEDDDC)),
+                    ),
+                ).padding(20.dp),
+            ) {
+                Text("光影特集", fontSize = 42.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black)
+                Text("Cinema Selection", fontSize = 22.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic)
+                Spacer(Modifier.height(18.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("搜索影片") },
+                    shape = RoundedCornerShape(18.dp),
+                    singleLine = true,
+                    trailingIcon = { TextButton(onClick = submit, enabled = query.isNotBlank()) { Text("搜索") } },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                )
+            }
+        }
+        if (!state.search.submitted) {
+            state.history.firstOrNull()?.let { record ->
+                wide { SectionTitle("继续观看") }
+                wide { HistoryRow(record) { onResume(record) } }
+            }
+            wide { OutlinedButton(onClick = onBrowse) { Text("查看视频源片库") } }
+        } else {
+            wide { SectionTitle("搜索结果") }
+            catalogResults(state.search, onFilm)
+        }
+    }
+}
+
+@Composable
+fun BrowseScreen(
+    state: ScreenState,
+    onBack: () -> Unit,
+    onBrowse: (Source, Int) -> Unit,
+    onFilm: (Film) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    val first = state.sources.firstOrNull()
+    LaunchedEffect(first, state.browseSource) {
+        if (state.browseSource == null && first != null) onBrowse(first, 1)
+    }
+    if (picking) {
+        Dialog(onDismissRequest = { picking = false }) {
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surface,
+                shadowElevation = 12.dp,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().background(
+                            Brush.linearGradient(listOf(colors.primaryContainer, colors.surface)),
+                        ).padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "切换浏览源",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        IconButton(onClick = { picking = false }) {
+                            Icon(Icons.Filled.Close, contentDescription = "关闭")
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false).selectableGroup(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(state.sources) { source ->
+                            val selected = source == state.browseSource
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) colors.primaryContainer else colors.surface)
+                                    .selectable(selected = selected, role = Role.RadioButton, onClick = {
+                                        picking = false
+                                        onBrowse(source, 1)
+                                    }).padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    source.name,
+                                    modifier = Modifier.weight(1f),
+                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                if (selected) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = colors.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(145.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        wide {
+            Column {
+                TextButton(onClick = onBack) { Text("‹ 返回") }
+                SectionTitle("源浏览")
+                OutlinedButton(onClick = { picking = true }, enabled = first != null) {
+                    Text(
+                        state.browseSource?.name ?: "选择视频源",
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                }
+            }
+        }
+        if (first == null) wide { Text("请在设置中添加视频源") }
+        catalogResults(state.browse, onFilm)
+        val page = state.page
+        val source = state.browseSource
+        if (page != null && source != null) wide {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = page.page > 1, onClick = { onBrowse(source, page.page - 1) }) { Text("上一页") }
+                Text("${page.page} / ${page.pageCount}")
+                TextButton(enabled = page.page < page.pageCount, onClick = { onBrowse(source, page.page + 1) }) { Text("下一页") }
+            }
+        }
+    }
+}
+
+@Composable
+fun FavoritesScreen(films: List<Film>, bottomPadding: Dp, onFilm: (Film) -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(145.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(bottom = bottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        wide { SectionTitle("我的收藏") }
+        catalogResults(CatalogState(films, submitted = true, message = if (films.isEmpty()) "收藏的影片会显示在这里" else null), onFilm)
+    }
+}
+
+private fun LazyGridScope.wide(content: @Composable () -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
+private fun LazyGridScope.catalogResults(state: CatalogState, onFilm: (Film) -> Unit) {
+    if (state.busy) wide { CircularProgressIndicator(Modifier.size(28.dp)) }
+    state.message?.let { message -> wide { Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+    if (state.submitted && !state.busy && state.films.isEmpty() && state.message == null) {
+        wide { Text("没有找到影片") }
+    }
+    items(state.films, key = { "${it.source.url}|${it.id}" }) { film ->
+        FilmCard(film) { onFilm(film) }
+    }
+}
+
+@Composable
+private fun FilmCard(film: Film, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
+    ) {
+        Poster(film, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        Column(Modifier.padding(10.dp)) {
+            Text(film.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(film.source.name, film.label).filter(String::isNotBlank).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Poster(film: Film, modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Text(film.title.take(1), fontFamily = FontFamily.Serif, fontSize = 28.sp)
+        if (film.poster.isNotBlank()) AsyncImage(
+            model = film.poster,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+fun HistoryRow(record: WatchRecord, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Poster(record.film, Modifier.fillMaxHeight().width(54.dp))
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            Text(record.film.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val seconds = record.positionMs / 1000
+            Text(
+                "${record.episode.title} · ${seconds / 60}分${seconds % 60}秒",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+}
