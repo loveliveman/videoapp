@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import app.nexttv.domain.Episode
 import app.nexttv.domain.Source
 import app.nexttv.domain.WatchRecord
+import app.nexttv.playback.MediaOrientation
 import app.nexttv.playback.VideoSurface
 
 @Composable
@@ -184,6 +185,7 @@ fun PlaybackScreen(
     onEpisode: (Episode) -> Unit,
     onRetry: () -> Unit,
     onProgress: (Episode, Long) -> Unit,
+    onMediaOrientationChanged: (MediaOrientation) -> Unit = {},
 ) {
     val episode = playback.episode
     var error by remember(episode) { mutableStateOf<String?>(null) }
@@ -207,6 +209,7 @@ fun PlaybackScreen(
                         onBack = if (fullscreen) onFullscreen else onBack,
                         onProgress = onProgress,
                         onError = { error = it },
+                        onMediaOrientationChanged = onMediaOrientationChanged,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

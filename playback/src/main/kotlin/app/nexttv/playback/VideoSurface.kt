@@ -36,11 +36,30 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.nexttv.domain.Episode
 import kotlinx.coroutines.delay
+
+enum class MediaOrientation {
+    UNKNOWN,
+    LANDSCAPE,
+    PORTRAIT,
+}
+
+internal fun resolveMediaOrientation(videoSize: VideoSize): MediaOrientation {
+    if (videoSize.width <= 0 || videoSize.height <= 0) return MediaOrientation.UNKNOWN
+    val swapped = videoSize.unappliedRotationDegrees % 180 != 0
+    val effectiveWidth = if (swapped) videoSize.height else videoSize.width
+    val effectiveHeight = if (swapped) videoSize.width else videoSize.height
+    return if (effectiveHeight > effectiveWidth) {
+        MediaOrientation.PORTRAIT
+    } else {
+        MediaOrientation.LANDSCAPE
+    }
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -53,12 +72,14 @@ fun VideoSurface(
     onBack: () -> Unit,
     onProgress: (Episode, Long) -> Unit,
     onError: (String?) -> Unit,
+    onMediaOrientationChanged: (MediaOrientation) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val player = remember { ExoPlayer.Builder(context.applicationContext).build() }
     val save by rememberUpdatedState(onProgress)
     val reportError by rememberUpdatedState(onError)
+    val reportOrientation by rememberUpdatedState(onMediaOrientationChanged)
     val activeEpisode = remember { mutableStateOf<Episode?>(null) }
     var canSave by remember { mutableStateOf(false) }
 
@@ -83,6 +104,10 @@ fun VideoSurface(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) checkpoint()
             }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                reportOrientation(resolveMediaOrientation(videoSize))
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -96,6 +121,7 @@ fun VideoSurface(
         checkpoint()
         canSave = false
         activeEpisode.value = episode
+        reportOrientation(MediaOrientation.UNKNOWN)
         reportError(null)
         val item = MediaItem.Builder().setUri(episode.url)
         if (episode.isHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)

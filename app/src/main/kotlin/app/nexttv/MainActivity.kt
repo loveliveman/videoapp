@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.nexttv.data.CmsCatalog
 import app.nexttv.data.LocalLibrary
+import app.nexttv.playback.MediaOrientation
 
 private val cinemaColors = lightColorScheme(
     primary = Color(0xFFC9431A),
@@ -111,9 +113,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setFullscreen(active: Boolean) {
-        requestedOrientation = if (active) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun setFullscreen(active: Boolean, orientation: MediaOrientation) {
+        requestedOrientation = when {
+            !active -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            orientation == MediaOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             if (active) {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -137,7 +142,7 @@ private val dockHeight = 68.dp
 private val dockMargin = 16.dp
 
 @Composable
-private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
+private fun NextTv(model: NextTvModel, onFullscreen: (Boolean, MediaOrientation) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var browse by rememberSaveable { mutableStateOf(false) }
@@ -146,12 +151,17 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
     val playback = state.playback
 
     if (playback != null) {
+        var mediaOrientation by remember(playback.film.key, playback.episode?.url) {
+            mutableStateOf(MediaOrientation.UNKNOWN)
+        }
         BackHandler {
             if (fullscreen) fullscreen = false else model.closePlayback()
         }
-        DisposableEffect(fullscreen) {
-            onFullscreen(fullscreen)
-            onDispose { if (fullscreen) onFullscreen(false) }
+        LaunchedEffect(fullscreen, mediaOrientation) {
+            onFullscreen(fullscreen, mediaOrientation)
+        }
+        DisposableEffect(Unit) {
+            onDispose { onFullscreen(false, MediaOrientation.UNKNOWN) }
         }
         PlaybackScreen(
             playback = playback,
@@ -163,6 +173,7 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
             onEpisode = model::selectEpisode,
             onRetry = { model.open(playback.film) },
             onProgress = { episode, position -> model.saveProgress(playback.film, episode, position) },
+            onMediaOrientationChanged = { mediaOrientation = it },
         )
         return
     }
