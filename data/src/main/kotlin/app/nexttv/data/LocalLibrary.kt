@@ -11,23 +11,31 @@ import org.json.JSONObject
 
 class LocalLibrary(context: Context) : Library {
     private val preferences = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    @Volatile
+    private var cachedHistory: List<WatchRecord>? = null
 
     override fun sources(): List<Source> =
         if (preferences.contains("sources")) read("sources", ::sourceFromJson) else defaultSources
 
     override fun saveSources(sources: List<Source>) = write("sources", sources.map(::sourceJson))
 
-    override fun history(): List<WatchRecord> = read("history") {
-        WatchRecord(
-            filmFromJson(it.getJSONObject("film")),
-            Episode(it.getString("episode"), it.getString("media")),
-            it.getLong("position"),
-        )
+    override fun history(): List<WatchRecord> = cachedHistory ?: synchronized(this) {
+        cachedHistory ?: read("history") {
+            WatchRecord(
+                filmFromJson(it.getJSONObject("film")),
+                Episode(it.getString("episode"), it.getString("media")),
+                it.getLong("position"),
+            )
+        }.also { cachedHistory = it }
     }
 
     override fun saveProgress(record: WatchRecord) {
-        val records = listOf(record) + history().filterNot { it.film.key == record.film.key }
-        write("history", records.take(100).map {
+        val records = synchronized(this) {
+            val updated = (listOf(record) + history().filterNot { it.film.key == record.film.key }).take(100)
+            cachedHistory = updated
+            updated
+        }
+        write("history", records.map {
             JSONObject()
                 .put("film", filmJson(it.film))
                 .put("episode", it.episode.title)

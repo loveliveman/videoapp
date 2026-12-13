@@ -15,6 +15,7 @@ import app.nexttv.domain.WatchRecord
 import app.nexttv.domain.isPlayableUrl
 import app.nexttv.domain.isWebUrl
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -176,8 +177,14 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
     }
 
     fun saveProgress(film: Film, episode: Episode, position: Long) {
-        library.saveProgress(WatchRecord(film, episode, position))
-        mutableState.update { it.copy(history = library.history()) }
+        val record = WatchRecord(film, episode, position)
+        mutableState.update { current ->
+            val updated = (listOf(record) + current.history.filterNot { it.film.key == film.key }).take(100)
+            current.copy(history = updated)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            library.saveProgress(record)
+        }
     }
 
     fun toggleFavorite(film: Film) {

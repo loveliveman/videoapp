@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -76,9 +77,16 @@ fun HistoryScreen(records: List<WatchRecord>, bottomPadding: Dp, onResume: (Watc
         contentPadding = PaddingValues(bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SectionTitle("观看历史") }
-        if (records.isEmpty()) item { Text("播放记录会显示在这里") }
-        items(records) { record -> HistoryRow(record) { onResume(record) } }
+        item(key = "__header__", contentType = "header") { SectionTitle("观看历史") }
+        if (records.isEmpty()) item(key = "__empty__", contentType = "empty") { Text("播放记录会显示在这里") }
+        items(
+            items = records,
+            key = { "${it.film.source.url}|${it.film.id}|${it.episode.url}" },
+            contentType = { "history" },
+        ) { record ->
+            val click = remember(record, onResume) { { onResume(record) } }
+            HistoryRow(record, click)
+        }
     }
 }
 
@@ -213,29 +221,46 @@ fun PlaybackScreen(
                 }
             }
         }
-        if (!fullscreen) Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        if (!fullscreen) LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SectionTitle(playback.film.title)
-            if (!playback.film.isDirect) Text(playback.film.source.name)
-            if (playback.busy) CircularProgressIndicator()
-            playback.message?.let {
-                Text(it)
-                TextButton(onClick = onRetry) { Text("重试加载详情") }
+            item(key = "__title__", contentType = "header") { SectionTitle(playback.film.title) }
+            if (!playback.film.isDirect) item(key = "__source__", contentType = "meta") { Text(playback.film.source.name) }
+            if (playback.busy) item(key = "__busy__", contentType = "busy") { CircularProgressIndicator() }
+            playback.message?.let { message ->
+                item(key = "__message__", contentType = "message") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(message)
+                        TextButton(onClick = onRetry) { Text("重试加载详情") }
+                    }
+                }
             }
             val detail = playback.detail
             if (detail != null) {
-                TextButton(onClick = onFavorite) { Text(if (favorite) "取消收藏" else "收藏影片") }
-                if (detail.episodes.isEmpty()) Text("该源没有可直接播放的 HLS 或 MP4 剧集")
-                detail.episodes.forEach { item ->
-                    FilterChip(
-                        selected = item == episode,
-                        onClick = { onEpisode(item) },
-                        label = { Text(item.title) },
-                    )
+                item(key = "__favorite__", contentType = "action") {
+                    TextButton(onClick = onFavorite) { Text(if (favorite) "取消收藏" else "收藏影片") }
                 }
-                if (detail.description.isNotBlank()) Text(detail.description)
+                if (detail.episodes.isEmpty()) {
+                    item(key = "__no_episodes__", contentType = "empty") { Text("该源没有可直接播放的 HLS 或 MP4 剧集") }
+                } else {
+                    itemsIndexed(
+                        items = detail.episodes,
+                        key = { index, item -> "${item.url}|$index" },
+                        contentType = { _, _ -> "episode" },
+                    ) { _, item ->
+                        val select = remember(item, onEpisode) { { onEpisode(item) } }
+                        FilterChip(
+                            selected = item == episode,
+                            onClick = select,
+                            label = { Text(item.title) },
+                        )
+                    }
+                }
+                if (detail.description.isNotBlank()) {
+                    item(key = "__description__", contentType = "description") { Text(detail.description) }
+                }
             }
         }
     }

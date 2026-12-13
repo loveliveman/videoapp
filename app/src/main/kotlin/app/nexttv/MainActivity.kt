@@ -57,22 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -180,19 +172,11 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
     }
     val showDock = !browse && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     val dockClearance = if (showDock) dockHeight + dockMargin * 2 else 0.dp
-    val backdrop = rememberGraphicsLayer()
     val background = MaterialTheme.colorScheme.background
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && showDock
 
     Scaffold(containerColor = background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            val pageModifier = Modifier.fillMaxSize().background(background)
-            Box(
-                if (canBlur) pageModifier.drawWithContent {
-                    backdrop.record { this@drawWithContent.drawContent() }
-                    drawLayer(backdrop)
-                } else pageModifier,
-            ) {
+            Box(Modifier.fillMaxSize().background(background)) {
                 savedScreens.SaveableStateProvider(if (browse) "browse" else tab.name) {
                     if (browse) {
                         BrowseScreen(state, { browse = false }, model::browse) { model.open(it) }
@@ -215,8 +199,6 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
             if (showDock) GlassNavigation(
                 selected = tab,
                 onSelect = { tab = it },
-                backdrop = backdrop.takeIf { canBlur },
-                background = background,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = dockMargin)
                     .widthIn(max = 420.dp).fillMaxWidth(),
@@ -229,52 +211,21 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean) -> Unit) {
 private fun GlassNavigation(
     selected: Tab,
     onSelect: (Tab) -> Unit,
-    backdrop: GraphicsLayer?,
-    background: Color,
     modifier: Modifier = Modifier,
 ) {
-    val blurred = rememberGraphicsLayer()
     val selectorPosition by animateFloatAsState(
         targetValue = selected.ordinal.toFloat(),
         animationSpec = tween(340, easing = CubicBezierEasing(0.2f, 0.9f, 0.22f, 1f)),
         label = "Tab position",
     )
-    val tint = if (backdrop != null) {
-        listOf(Color(0xB8FFFAF0), Color(0xD4FFF7EA))
-    } else {
-        listOf(Color(0xECFFFAF0), Color(0xF2FFF7EA))
-    }
-    val glass = Modifier.drawWithCache {
-        val radius = 16.dp.toPx()
-        val overscan = (radius * 2).toInt()
-        val bottomMargin = dockMargin.roundToPx()
-        val wash = Brush.verticalGradient(tint)
-        if (backdrop != null) blurred.renderEffect = BlurEffect(radius, radius)
-        onDrawBehind {
-            if (backdrop != null && backdrop.size != IntSize.Zero) {
-                // Record only the covered area plus spare pixels for the blur at its edges.
-                val left = (backdrop.size.width - size.width.toInt()) / 2
-                val top = backdrop.size.height - size.height.toInt() - bottomMargin
-                blurred.record(
-                    density = this,
-                    layoutDirection = layoutDirection,
-                    size = IntSize(size.width.toInt() + overscan * 2, size.height.toInt() + overscan * 2),
-                ) {
-                    drawRect(background)
-                    translate((overscan - left).toFloat(), (overscan - top).toFloat()) {
-                        drawLayer(backdrop)
-                    }
-                }
-                translate(-overscan.toFloat(), -overscan.toFloat()) { drawLayer(blurred) }
-            }
-            drawRect(wash)
-        }
+    val glassBrush = remember {
+        Brush.verticalGradient(listOf(Color(0xECFFFAF0), Color(0xF2FFF7EA)))
     }
     BoxWithConstraints(
         modifier.height(dockHeight)
             .shadow(8.dp, CircleShape, ambientColor = Color(0x69402B24), spotColor = Color(0x69402B24))
             .clip(CircleShape)
-            .then(glass)
+            .background(glassBrush)
             .border(1.dp, Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0x70FFFFFF))), CircleShape)
             .selectableGroup(),
         contentAlignment = Alignment.CenterStart,

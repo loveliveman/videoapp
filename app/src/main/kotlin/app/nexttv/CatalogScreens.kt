@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -75,6 +76,17 @@ import app.nexttv.domain.Film
 import app.nexttv.domain.Source
 import app.nexttv.domain.WatchRecord
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+
+private val CardShape = RoundedCornerShape(16.dp)
+private val HeroShape = RoundedCornerShape(24.dp)
+private val SearchFieldShape = RoundedCornerShape(18.dp)
+private val DialogShape = RoundedCornerShape(28.dp)
+private val SourceRowShape = RoundedCornerShape(14.dp)
+private val HeroBrush = Brush.linearGradient(
+    listOf(Color(0xFFFFD9B7), Color(0xFFF9EBD8), Color(0xFFEEDDDC)),
+)
 
 @Composable
 fun HomeScreen(
@@ -113,13 +125,8 @@ fun HomeScreen(
             }
         }
         wide {
-            val hero = RoundedCornerShape(24.dp)
             Column(
-                Modifier.fillMaxWidth().clip(hero).background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFFFFD9B7), Color(0xFFF9EBD8), Color(0xFFEEDDDC)),
-                    ),
-                ).padding(20.dp),
+                Modifier.fillMaxWidth().clip(HeroShape).background(HeroBrush).padding(20.dp),
             ) {
                 Text("光影特集", fontSize = 42.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black)
                 Text("Cinema Selection", fontSize = 22.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic)
@@ -129,7 +136,7 @@ fun HomeScreen(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("搜索影片") },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = SearchFieldShape,
                     singleLine = true,
                     trailingIcon = { TextButton(onClick = submit, enabled = query.isNotBlank()) { Text("搜索") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -172,7 +179,7 @@ fun BrowseScreen(
         Dialog(onDismissRequest = { picking = false }) {
             val colors = MaterialTheme.colorScheme
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = DialogShape,
                 color = colors.surface,
                 shadowElevation = 12.dp,
             ) {
@@ -199,11 +206,11 @@ fun BrowseScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(state.sources) { source ->
+                        items(state.sources, key = { it.url }, contentType = { "source" }) { source ->
                             val selected = source == state.browseSource
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(SourceRowShape)
                                     .background(if (selected) colors.primaryContainer else colors.surface)
                                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                         picking = false
@@ -258,14 +265,14 @@ fun BrowseScreen(
                     modifier = Modifier.fillMaxWidth().selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item {
+                    item(key = "__all__", contentType = "category") {
                         FilterChip(
                             selected = state.browseCategoryId == null,
                             onClick = { if (state.browseCategoryId != null) onBrowse(source, 1, null) },
                             label = { Text("全部") },
                         )
                     }
-                    items(state.browseCategories, key = { it.id }) { category ->
+                    items(state.browseCategories, key = { it.id }, contentType = { "category" }) { category ->
                         val selected = state.browseCategoryId == category.id
                         FilterChip(
                             selected = selected,
@@ -309,8 +316,8 @@ fun FavoritesScreen(films: List<Film>, bottomPadding: Dp, onFilm: (Film) -> Unit
     }
 }
 
-private fun LazyGridScope.wide(content: @Composable () -> Unit) {
-    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun LazyGridScope.wide(contentType: Any = "wide", content: @Composable () -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }, contentType = contentType) { content() }
 }
 
 private fun LazyGridScope.catalogResults(state: CatalogState, onFilm: (Film) -> Unit) {
@@ -319,22 +326,33 @@ private fun LazyGridScope.catalogResults(state: CatalogState, onFilm: (Film) -> 
     if (state.submitted && !state.busy && state.films.isEmpty() && state.message == null) {
         wide { Text("没有找到影片") }
     }
-    items(state.films, key = { "${it.source.url}|${it.id}" }) { film ->
-        FilmCard(film) { onFilm(film) }
+    items(
+        items = state.films,
+        key = { "${it.source.url}|${it.id}" },
+        contentType = { "film" },
+    ) { film ->
+        val click = remember(film, onFilm) { { onFilm(film) } }
+        FilmCard(film, click)
     }
 }
 
 @Composable
 private fun FilmCard(film: Film, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val subtitle = remember(film.source.name, film.label) {
+        when {
+            film.source.name.isBlank() -> film.label
+            film.label.isBlank() -> film.source.name
+            else -> "${film.source.name} · ${film.label}"
+        }
+    }
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
     ) {
         Poster(film, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
         Column(Modifier.padding(10.dp)) {
             Text(film.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(film.source.name, film.label).filter(String::isNotBlank).joinToString(" · "),
+                subtitle,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -345,21 +363,37 @@ private fun FilmCard(film: Film, onClick: () -> Unit) {
 
 @Composable
 private fun Poster(film: Film, modifier: Modifier) {
+    val context = LocalContext.current
+    var loadFailed by remember(film.poster) { mutableStateOf(false) }
+    val request = remember(context, film.poster) {
+        if (film.poster.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(film.poster)
+            .precision(Precision.INEXACT)
+            .allowRgb565(true)
+            .crossfade(false)
+            .build()
+    }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        Text(film.title.take(1), fontFamily = FontFamily.Serif, fontSize = 28.sp)
-        if (film.poster.isNotBlank()) AsyncImage(
-            model = film.poster,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (request == null || loadFailed) {
+            Text(film.title.take(1), fontFamily = FontFamily.Serif, fontSize = 28.sp)
+        }
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
 @Composable
 fun HistoryRow(record: WatchRecord, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().height(80.dp).clip(CardShape)
             .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
