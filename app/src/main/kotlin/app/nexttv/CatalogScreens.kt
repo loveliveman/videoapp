@@ -1,6 +1,8 @@
 package app.nexttv
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,29 +22,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,8 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -79,13 +93,21 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 
-private val CardShape = RoundedCornerShape(16.dp)
-private val HeroShape = RoundedCornerShape(24.dp)
-private val SearchFieldShape = RoundedCornerShape(18.dp)
-private val DialogShape = RoundedCornerShape(28.dp)
-private val SourceRowShape = RoundedCornerShape(14.dp)
+internal val CardShape = RoundedCornerShape(18.dp)
+internal val HeroShape = RoundedCornerShape(26.dp)
+internal val SearchFieldShape = RoundedCornerShape(16.dp)
+internal val DialogShape = RoundedCornerShape(28.dp)
+internal val SourceRowShape = RoundedCornerShape(14.dp)
+internal val PillShape = RoundedCornerShape(50)
+internal val CardBorderColor = Color(0x18211D18)
 private val HeroBrush = Brush.linearGradient(
-    listOf(Color(0xFFFFD9B7), Color(0xFFF9EBD8), Color(0xFFEEDDDC)),
+    listOf(Color(0xFF31211B), Color(0xFF5D3324), Color(0xFFA94624)),
+)
+private val PosterScrimBrush = Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Transparent, Color(0xB316120F)),
+)
+private val PlaceholderPosterBrush = Brush.linearGradient(
+    listOf(Color(0xFFEADACB), Color(0xFFDCC7B4)),
 )
 
 @Composable
@@ -100,6 +122,7 @@ fun HomeScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val grid = rememberLazyGridState()
+    val colors = MaterialTheme.colorScheme
     val submit = {
         if (query.isNotBlank()) {
             focus.clearFocus()
@@ -107,38 +130,132 @@ fun HomeScreen(
         }
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(145.dp),
+        columns = GridCells.Adaptive(148.dp),
         state = grid,
-        contentPadding = PaddingValues(bottom = bottomPadding),
+        contentPadding = PaddingValues(top = 12.dp, bottom = bottomPadding + 12.dp),
         modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         wide {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("无限观影", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onBrowse) { Text("资源库") }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(colors.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            "无限观影",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onBackground,
+                        )
+                    }
+                }
             }
         }
         wide {
             Column(
-                Modifier.fillMaxWidth().clip(HeroShape).background(HeroBrush).padding(20.dp),
+                Modifier.fillMaxWidth()
+                    .shadow(8.dp, HeroShape, ambientColor = Color(0x4031211B), spotColor = Color(0x4031211B))
+                    .clip(HeroShape)
+                    .background(HeroBrush)
+                    .border(1.dp, Color(0x28FFFFFF), HeroShape)
+                    .padding(20.dp),
             ) {
-                Text("光影特集", fontSize = 42.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black)
-                Text("Cinema Selection", fontSize = 22.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic)
+                Surface(
+                    shape = PillShape,
+                    color = Color(0x29FFFFFF),
+                ) {
+                    Text(
+                        "CINEMA SELECTION",
+                        color = Color(0xFFFDE8D7),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "光影特集",
+                    fontSize = 36.sp,
+                    color = Color(0xFFFFF8F0),
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp,
+                )
+                Text(
+                    "发现精彩影片，随时续播你的片单",
+                    fontSize = 13.sp,
+                    color = Color(0xD9F7E4D4),
+                    fontStyle = FontStyle.Normal,
+                )
                 Spacer(Modifier.height(18.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("搜索影片") },
+                    placeholder = {
+                        Text("搜索影片名称、演员或关键词", color = Color(0xFF8C7B6B))
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = colors.primary,
+                        )
+                    },
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "清除",
+                                        tint = Color(0xFF8C7B6B),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = submit,
+                                enabled = query.isNotBlank(),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                            ) {
+                                Text("搜索", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    },
                     shape = SearchFieldShape,
                     singleLine = true,
-                    trailingIcon = { TextButton(onClick = submit, enabled = query.isNotBlank()) { Text("搜索") } },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFFFFFCF7),
+                        unfocusedContainerColor = Color(0xF5FFF9F0),
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface,
+                        cursorColor = colors.primary,
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                 )
@@ -146,12 +263,23 @@ fun HomeScreen(
         }
         if (!state.search.submitted) {
             state.history.firstOrNull()?.let { record ->
-                wide { SectionTitle("继续观看") }
+                wide {
+                    SectionTitle(
+                        "继续观看",
+                        subtitle = "从上次中断处接着播放",
+                    )
+                }
                 wide { HistoryRow(record) { onResume(record) } }
             }
-            wide { OutlinedButton(onClick = onBrowse) { Text("查看视频源片库") } }
         } else {
-            wide { SectionTitle("搜索结果") }
+            wide {
+                SectionTitle(
+                    "搜索结果",
+                    subtitle = if (!state.search.busy && state.search.films.isNotEmpty()) {
+                        "共找到 ${state.search.films.size} 部影片"
+                    } else null,
+                )
+            }
             catalogResults(state.search, onFilm)
         }
     }
@@ -169,6 +297,7 @@ fun BrowseScreen(
         ?: state.sources.firstOrNull()
     val source = state.browseSource
     val grid = rememberLazyGridState()
+    val colors = MaterialTheme.colorScheme
     LaunchedEffect(defaultSource, source) {
         if (source == null && defaultSource != null) onBrowse(defaultSource, 1, null)
     }
@@ -177,7 +306,6 @@ fun BrowseScreen(
     }
     if (picking) {
         Dialog(onDismissRequest = { picking = false }) {
-            val colors = MaterialTheme.colorScheme
             Surface(
                 shape = DialogShape,
                 color = colors.surface,
@@ -206,26 +334,37 @@ fun BrowseScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(state.sources, key = { it.url }, contentType = { "source" }) { source ->
-                            val selected = source == state.browseSource
+                        items(state.sources, key = { it.url }, contentType = { "source" }) { item ->
+                            val selected = item == state.browseSource
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                     .clip(SourceRowShape)
                                     .background(if (selected) colors.primaryContainer else colors.surface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) colors.primary.copy(alpha = 0.3f) else CardBorderColor,
+                                        SourceRowShape,
+                                    )
                                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                         picking = false
-                                        onBrowse(source, 1, null)
+                                        onBrowse(item, 1, null)
                                     }).padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(
-                                    source.name,
-                                    modifier = Modifier.weight(1f),
-                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        item.name,
+                                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                    Text(
+                                        if (item.searchable) "支持搜索与浏览" else "仅浏览",
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                                 if (selected) {
                                     Icon(Icons.Filled.Check, contentDescription = null, tint = colors.primary)
                                 }
@@ -237,28 +376,74 @@ fun BrowseScreen(
         }
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(145.dp),
+        columns = GridCells.Adaptive(148.dp),
         state = grid,
+        contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         wide {
-            Column {
-                TextButton(onClick = onBack) { Text("‹ 返回") }
-                OutlinedButton(onClick = { picking = true }, enabled = defaultSource != null) {
-                    Text(
-                        state.browseSource?.name ?: "选择视频源",
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = onBack,
+                    shape = CircleShape,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, CardBorderColor),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = colors.onSurface,
+                        modifier = Modifier.padding(9.dp).size(20.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                }
+                Text(
+                    "资源库",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = { picking = true },
+                    enabled = defaultSource != null,
+                    shape = PillShape,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, CardBorderColor),
+                ) {
+                    Row(
+                        Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            state.browseSource?.name ?: "选择视频源",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = colors.primary,
+                        )
+                    }
                 }
             }
         }
-        if (defaultSource == null) wide { Text("请在设置中添加视频源") }
+        if (defaultSource == null) wide {
+            EmptyStateCard(
+                icon = Icons.AutoMirrored.Outlined.List,
+                title = "还没有视频源",
+                subtitle = "请先前往“设置”添加可用的视频源",
+            )
+        }
         if (source != null) wide {
             key(source.url) {
                 LazyRow(
@@ -270,6 +455,18 @@ fun BrowseScreen(
                             selected = state.browseCategoryId == null,
                             onClick = { if (state.browseCategoryId != null) onBrowse(source, 1, null) },
                             label = { Text("全部") },
+                            shape = PillShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = Color.White,
+                                containerColor = colors.surface,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = state.browseCategoryId == null,
+                                borderColor = CardBorderColor,
+                                selectedBorderColor = Color.Transparent,
+                            ),
                         )
                     }
                     items(state.browseCategories, key = { it.id }, contentType = { "category" }) { category ->
@@ -278,6 +475,18 @@ fun BrowseScreen(
                             selected = selected,
                             onClick = { if (!selected) onBrowse(source, 1, category.id) },
                             label = { Text(category.name) },
+                            shape = PillShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = Color.White,
+                                containerColor = colors.surface,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = CardBorderColor,
+                                selectedBorderColor = Color.Transparent,
+                            ),
                         )
                     }
                 }
@@ -285,18 +494,47 @@ fun BrowseScreen(
         }
         catalogResults(state.browse, onFilm)
         if (source != null && state.browse.message != null) wide {
-            TextButton(onClick = { onBrowse(source, state.browsePage, state.browseCategoryId) }) { Text("重试") }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Button(
+                    onClick = { onBrowse(source, state.browsePage, state.browseCategoryId) },
+                    shape = PillShape,
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("重试加载")
+                }
+            }
         }
         val page = state.page
         if (page != null && source != null) wide {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = page.page > 1, onClick = {
-                    onBrowse(source, page.page - 1, state.browseCategoryId)
-                }) { Text("上一页") }
-                Text("${page.page} / ${page.pageCount}")
-                TextButton(enabled = page.page < page.pageCount, onClick = {
-                    onBrowse(source, page.page + 1, state.browseCategoryId)
-                }) { Text("下一页") }
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = PillShape,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    shadowElevation = 2.dp,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(
+                            enabled = page.page > 1,
+                            onClick = { onBrowse(source, page.page - 1, state.browseCategoryId) },
+                        ) { Text("上一页") }
+                        Text(
+                            "${page.page} / ${page.pageCount}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                        )
+                        TextButton(
+                            enabled = page.page < page.pageCount,
+                            onClick = { onBrowse(source, page.page + 1, state.browseCategoryId) },
+                        ) { Text("下一页") }
+                    }
+                }
             }
         }
     }
@@ -305,14 +543,29 @@ fun BrowseScreen(
 @Composable
 fun FavoritesScreen(films: List<Film>, bottomPadding: Dp, onFilm: (Film) -> Unit) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(145.dp),
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-        contentPadding = PaddingValues(bottom = bottomPadding),
+        columns = GridCells.Adaptive(148.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = bottomPadding + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        wide { SectionTitle("我的收藏") }
-        catalogResults(CatalogState(films, submitted = true, message = if (films.isEmpty()) "收藏的影片会显示在这里" else null), onFilm)
+        wide {
+            SectionTitle(
+                "我的收藏",
+                subtitle = if (films.isNotEmpty()) "已收藏 ${films.size} 部影片" else null,
+            )
+        }
+        if (films.isEmpty()) {
+            wide {
+                EmptyStateCard(
+                    icon = Icons.Filled.FavoriteBorder,
+                    title = "暂无收藏影片",
+                    subtitle = "在播放页点击收藏按钮，将喜欢的影片保存在这里",
+                )
+            }
+        } else {
+            catalogResults(CatalogState(films, submitted = true), onFilm)
+        }
     }
 }
 
@@ -321,10 +574,48 @@ private fun LazyGridScope.wide(contentType: Any = "wide", content: @Composable (
 }
 
 private fun LazyGridScope.catalogResults(state: CatalogState, onFilm: (Film) -> Unit) {
-    if (state.busy) wide { CircularProgressIndicator(Modifier.size(28.dp)) }
-    state.message?.let { message -> wide { Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+    if (state.busy) wide {
+        Box(
+            Modifier.fillMaxWidth().padding(vertical = 36.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 3.dp)
+                Text(
+                    "正在加载影片…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    state.message?.let { message ->
+        wide {
+            Surface(
+                shape = CardShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, CardBorderColor),
+            ) {
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                )
+            }
+        }
+    }
     if (state.submitted && !state.busy && state.films.isEmpty() && state.message == null) {
-        wide { Text("没有找到影片") }
+        wide {
+            EmptyStateCard(
+                icon = Icons.Filled.Search,
+                title = "没有找到相关影片",
+                subtitle = "尝试更换关键词试试",
+            )
+        }
     }
     items(
         items = state.films,
@@ -338,25 +629,48 @@ private fun LazyGridScope.catalogResults(state: CatalogState, onFilm: (Film) -> 
 
 @Composable
 private fun FilmCard(film: Film, onClick: () -> Unit) {
-    val subtitle = remember(film.source.name, film.label) {
-        when {
-            film.source.name.isBlank() -> film.label
-            film.label.isBlank() -> film.source.name
-            else -> "${film.source.name} · ${film.label}"
-        }
-    }
-    Column(
-        Modifier.fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CardShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, CardBorderColor),
+        shadowElevation = 2.dp,
     ) {
-        Poster(film, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-        Column(Modifier.padding(10.dp)) {
-            Text(film.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                Poster(film, Modifier.fillMaxSize())
+                if (film.label.isNotBlank()) {
+                    Box(Modifier.fillMaxSize().background(PosterScrimBrush))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xCC1C1612),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    ) {
+                        Text(
+                            film.label,
+                            color = Color(0xFFFFF5EA),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    film.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -374,9 +688,15 @@ private fun Poster(film: Film, modifier: Modifier) {
             .crossfade(false)
             .build()
     }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+    Box(modifier.background(PlaceholderPosterBrush), contentAlignment = Alignment.Center) {
         if (request == null || loadFailed) {
-            Text(film.title.take(1), fontFamily = FontFamily.Serif, fontSize = 28.sp)
+            Text(
+                film.title.take(1),
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                color = Color(0xFF7D5A43),
+            )
         }
         if (request != null) {
             AsyncImage(
@@ -392,24 +712,123 @@ private fun Poster(film: Film, modifier: Modifier) {
 
 @Composable
 fun HistoryRow(record: WatchRecord, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().height(80.dp).clip(CardShape)
-            .background(MaterialTheme.colorScheme.surface).clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    val seconds = (record.positionMs / 1000).coerceAtLeast(0)
+    val minutes = seconds / 60
+    val rem = seconds % 60
+    val timeText = remember(minutes, rem) {
+        "${minutes.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}"
+    }
+    Surface(
+        onClick = onClick,
+        shape = CardShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, CardBorderColor),
+        shadowElevation = 2.dp,
     ) {
-        Poster(record.film, Modifier.fillMaxHeight().width(54.dp))
-        Column(Modifier.padding(horizontal = 12.dp)) {
-            Text(record.film.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val seconds = record.positionMs / 1000
+        Row(
+            Modifier.fillMaxWidth().height(86.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Poster(record.film, Modifier.fillMaxHeight().width(60.dp))
+            Column(
+                Modifier.weight(1f).padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    record.film.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${record.episode.title} · 已看到 $timeText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier.padding(end = 14.dp).size(36.dp).clip(CircleShape)
+                    .background(colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "继续播放",
+                    tint = colors.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = HeroShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, CardBorderColor),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier.size(54.dp).clip(CircleShape).background(colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
-                "${record.episode.title} · ${seconds / 60}分${seconds % 60}秒",
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+            )
+            Text(
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
             )
         }
     }
 }
 
 @Composable
-fun SectionTitle(title: String) {
-    Text(title, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+fun SectionTitle(title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

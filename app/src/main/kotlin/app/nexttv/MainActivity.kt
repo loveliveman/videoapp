@@ -132,10 +132,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("首页", Icons.Outlined.Home),
-    Direct("直链", Icons.Outlined.PlayArrow),
     History("历史", Icons.AutoMirrored.Outlined.List),
     Favorites("收藏", Icons.Outlined.FavoriteBorder),
-    Settings("设置", Icons.Outlined.Settings),
 }
 
 private val dockHeight = 68.dp
@@ -195,14 +193,12 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean, MediaOrientation)
                         Tab.Home -> HomeScreen(
                             state, model::search,
                             bottomPadding = dockClearance,
-                            onBrowse = { browse = true },
+                            onBrowse = { },
                             onFilm = { model.open(it) },
                             onResume = { model.open(it.film, it) },
                         )
-                        Tab.Direct -> DirectScreen(dockClearance, model::direct)
                         Tab.History -> HistoryScreen(state.history, dockClearance) { model.open(it.film, it) }
                         Tab.Favorites -> FavoritesScreen(state.favorites, dockClearance) { model.open(it) }
-                        Tab.Settings -> SettingsScreen(state.sources, model::saveSource, model::removeSource, dockClearance)
                     }
                 }
             }
@@ -230,14 +226,14 @@ private fun GlassNavigation(
         label = "Tab position",
     )
     val glassBrush = remember {
-        Brush.verticalGradient(listOf(Color(0xECFFFAF0), Color(0xF2FFF7EA)))
+        Brush.verticalGradient(listOf(Color(0xF5FFFCF5), Color(0xF0FBF3E6)))
     }
     BoxWithConstraints(
         modifier.height(dockHeight)
-            .shadow(8.dp, CircleShape, ambientColor = Color(0x69402B24), spotColor = Color(0x69402B24))
+            .shadow(12.dp, CircleShape, ambientColor = Color(0x4D36241B), spotColor = Color(0x4D36241B))
             .clip(CircleShape)
             .background(glassBrush)
-            .border(1.dp, Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0x70FFFFFF))), CircleShape)
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0x40A6896E))), CircleShape)
             .selectableGroup(),
         contentAlignment = Alignment.CenterStart,
     ) {
