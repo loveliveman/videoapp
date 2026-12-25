@@ -25,8 +25,14 @@ import okhttp3.Request
 import okhttp3.Response
 
 class CmsCatalog : Catalog {
-    private val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
     private val jsonp = Regex("""^[\w$.]+\s*\(([\s\S]*)\)\s*;?$""")
+    private val userAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
     override suspend fun search(source: Source, query: String): List<Film> =
         films(request(source, "wd" to query), source)
@@ -83,9 +89,13 @@ class CmsCatalog : Catalog {
                 if (categoryId != null) setQueryParameter("t", categoryId)
             }
             .build()
+        val origin = "${url.scheme}://${url.host}" +
+            if (url.port != -1 && url.port != 80 && url.port != 443) ":${url.port}" else ""
         val request = Request.Builder().url(url)
+            .header("User-Agent", userAgent)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5")
+            .header("Referer", "$origin/")
             .build()
         val body = suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
@@ -130,6 +140,7 @@ class CmsCatalog : Catalog {
                 title = item.text("vod_name").trim().ifBlank { "未命名影片" },
                 poster = item.text("vod_pic"),
                 label = item.text("vod_remarks").ifBlank { item.text("vod_year") },
+                typeName = item.text("type_name"),
             )
         }
 

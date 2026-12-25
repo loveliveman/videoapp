@@ -1,5 +1,6 @@
 package app.nexttv.playback
 
+import android.util.Log
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -38,9 +39,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import app.nexttv.domain.Episode
+import java.net.URI
 import kotlinx.coroutines.delay
 
 enum class MediaOrientation {
@@ -72,13 +77,26 @@ fun VideoSurface(
     onBack: () -> Unit,
     onProgress: (Episode, Long) -> Unit,
     onError: (String?) -> Unit,
+    onPlaybackFailed: ((Episode) -> Boolean)? = null,
     onMediaOrientationChanged: (MediaOrientation) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val player = remember { ExoPlayer.Builder(context.applicationContext).build() }
+    val dataSourceFactory = remember {
+        DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36")
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .setAllowCrossProtocolRedirects(true)
+    }
+    val player = remember {
+        ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+    }
     val save by rememberUpdatedState(onProgress)
     val reportError by rememberUpdatedState(onError)
+    val reportFallback by rememberUpdatedState(onPlaybackFailed)
     val reportOrientation by rememberUpdatedState(onMediaOrientationChanged)
     val activeEpisode = remember { mutableStateOf<Episode?>(null) }
     var canSave by remember { mutableStateOf(false) }
@@ -93,7 +111,18 @@ fun VideoSurface(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                reportError("播放失败（${error.errorCodeName}），请重试或选择其他剧集")
+                val current = activeEpisode.value
+                val httpStatus = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                Log.w(
+                    "NextTvPlayback",
+                    "Playback failed code=${error.errorCodeName} http=${httpStatus ?: "n/a"} url=${current?.url} cause=${error.cause?.message}",
+                    error,
+                )
+                if (current != null && reportFallback?.invoke(current) == true) {
+                    return
+                }
+                val reason = if (httpStatus != null) "HTTP $httpStatus" else error.errorCodeName
+                reportError("播放失败（$reason），请重试或选择其他剧集")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -123,6 +152,16 @@ fun VideoSurface(
         activeEpisode.value = episode
         reportOrientation(MediaOrientation.UNKNOWN)
         reportError(null)
+        val origin = runCatching {
+            val uri = URI(episode.url)
+            val port = if (uri.port != -1 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
+            if (uri.scheme != null && uri.host != null) "${uri.scheme}://${uri.host}$port/" else null
+        }.getOrNull()
+        val headers = buildMap {
+            put("Accept", "*/*")
+            if (origin != null) put("Referer", origin)
+        }
+        dataSourceFactory.setDefaultRequestProperties(headers)
         val item = MediaItem.Builder().setUri(episode.url)
         if (episode.isHls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         player.setMediaItem(item.build(), resumePosition)

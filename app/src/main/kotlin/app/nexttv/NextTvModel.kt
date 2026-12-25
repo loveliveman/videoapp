@@ -8,15 +8,21 @@ import app.nexttv.domain.CatalogPage
 import app.nexttv.domain.Episode
 import app.nexttv.domain.Film
 import app.nexttv.domain.FilmDetail
+import app.nexttv.domain.HomeCategory
 import app.nexttv.domain.Library
-import app.nexttv.domain.SearchCatalog
 import app.nexttv.domain.Source
 import app.nexttv.domain.WatchRecord
 import app.nexttv.domain.isPlayableUrl
 import app.nexttv.domain.isWebUrl
+import app.nexttv.domain.mergeFilms
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -36,12 +42,19 @@ data class PlaybackState(
     val resumePosition: Long = 0,
     val busy: Boolean = false,
     val message: String? = null,
+    val activeSourceUrl: String? = null,
+    val failedSourceUrls: Set<String> = emptySet(),
 )
 
 data class ScreenState(
     val sources: List<Source>,
     val history: List<WatchRecord>,
     val favorites: List<Film>,
+    val homeCategory: HomeCategory = HomeCategory.ALL,
+    val home: CatalogState = CatalogState(),
+    val homePage: Int = 1,
+    val homeLoadingMore: Boolean = false,
+    val homeHasMore: Boolean = true,
     val search: CatalogState = CatalogState(),
     val browse: CatalogState = CatalogState(),
     val page: CatalogPage? = null,
@@ -53,36 +66,229 @@ data class ScreenState(
 )
 
 class NextTvModel(private val catalog: Catalog, private val library: Library) : ViewModel() {
-    private val searchCatalog = SearchCatalog(catalog)
     private val mutableState = MutableStateFlow(ScreenState(library.sources(), library.history(), library.favorites()))
     val state = mutableState.asStateFlow()
+    private val sourceCategoriesCache = ConcurrentHashMap<String, List<CatalogCategory>>()
+    private var homeJob: Job? = null
     private var searchJob: Job? = null
     private var browseJob: Job? = null
     private var categoriesJob: Job? = null
     private var detailJob: Job? = null
 
-    fun search(query: String) {
-        if (query.isBlank()) return
-        searchJob?.cancel()
+    init {
+        loadHome(HomeCategory.ALL)
+    }
+
+    fun selectHomeCategory(category: HomeCategory) {
+        if (category == state.value.homeCategory &&
+            (state.value.home.films.isNotEmpty() || state.value.home.busy)
+        ) {
+            return
+        }
+        loadHome(category)
+    }
+
+    fun refreshHome() = loadHome(state.value.homeCategory)
+
+    fun loadHome(category: HomeCategory) {
+        homeJob?.cancel()
         val sources = state.value.sources
-        if (sources.none(Source::searchable)) {
-            mutableState.update { it.copy(search = CatalogState(message = "请在设置中添加可搜索的视频源", submitted = true)) }
+        if (sources.isEmpty()) {
+            mutableState.update {
+                it.copy(
+                    homeCategory = category,
+                    home = CatalogState(message = "暂无可用内容，请稍后重试", submitted = true),
+                    homePage = 1,
+                    homeLoadingMore = false,
+                    homeHasMore = false,
+                )
+            }
+            return
+        }
+        mutableState.update {
+            it.copy(
+                homeCategory = category,
+                home = CatalogState(busy = true, submitted = true),
+                homePage = 1,
+                homeLoadingMore = false,
+                homeHasMore = true,
+            )
+        }
+        homeJob = viewModelScope.launch {
+            val anySuccess = AtomicBoolean(false)
+            val anyMore = AtomicBoolean(false)
+            coroutineScope {
+                sources.map { source ->
+                    async {
+                        try {
+                            val page = fetchSourceCategoryPage(source, category, 1) ?: return@async
+                            anySuccess.set(true)
+                            if (page.page < page.pageCount) anyMore.set(true)
+                            mutableState.update { current ->
+                                if (current.homeCategory != category) current
+                                else current.copy(
+                                    home = CatalogState(
+                                        films = mergeFilms(current.home.films, page.films),
+                                        busy = current.home.films.isEmpty() && page.films.isEmpty(),
+                                        submitted = true,
+                                    ),
+                                )
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 静默忽略单个异常源，不向用户暴露来源信息
+                        }
+                    }
+                }.awaitAll()
+            }
+            mutableState.update { current ->
+                if (current.homeCategory != category) current
+                else current.copy(
+                    home = current.home.copy(
+                        busy = false,
+                        submitted = true,
+                        message = if (!anySuccess.get() && current.home.films.isEmpty()) {
+                            "内容暂时加载失败，请检查网络后重试"
+                        } else null,
+                    ),
+                    homePage = 1,
+                    homeHasMore = anyMore.get(),
+                )
+            }
+        }
+    }
+
+    fun loadMoreHome() {
+        val snapshot = state.value
+        if (snapshot.home.busy || snapshot.homeLoadingMore || !snapshot.homeHasMore || snapshot.search.submitted) {
+            return
+        }
+        val category = snapshot.homeCategory
+        val nextPage = snapshot.homePage + 1
+        val sources = snapshot.sources
+        if (sources.isEmpty()) return
+
+        mutableState.update { it.copy(homeLoadingMore = true) }
+        homeJob = viewModelScope.launch {
+            val anyMore = AtomicBoolean(false)
+            val addedCount = mutableListOf<Film>()
+            val lock = Any()
+            coroutineScope {
+                sources.map { source ->
+                    async {
+                        try {
+                            val page = fetchSourceCategoryPage(source, category, nextPage) ?: return@async
+                            if (page.page < page.pageCount) anyMore.set(true)
+                            synchronized(lock) { addedCount.addAll(page.films) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                        }
+                    }
+                }.awaitAll()
+            }
+            mutableState.update { current ->
+                if (current.homeCategory != category) current
+                else current.copy(
+                    home = current.home.copy(
+                        films = mergeFilms(current.home.films, addedCount),
+                    ),
+                    homePage = nextPage,
+                    homeLoadingMore = false,
+                    homeHasMore = anyMore.get() && addedCount.isNotEmpty(),
+                )
+            }
+        }
+    }
+
+    private suspend fun fetchSourceCategoryPage(
+        source: Source,
+        category: HomeCategory,
+        page: Int,
+    ): CatalogPage? {
+        if (category == HomeCategory.ALL) {
+            return catalog.browse(source, page, null)
+        }
+        val categories = sourceCategoriesCache[source.url] ?: try {
+            catalog.categories(source).also { sourceCategoriesCache[source.url] = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        val matched = resolveCategoryId(categories, category) ?: return null
+        return catalog.browse(source, page, matched)
+    }
+
+    private fun resolveCategoryId(categories: List<CatalogCategory>, target: HomeCategory): String? {
+        val exact = categories.firstOrNull { it.name.trim() == target.label }
+        if (exact != null) return exact.id
+        return categories
+            .filter { target.matchesCategoryName(it.name) }
+            .minByOrNull { it.name.length }
+            ?.id
+    }
+
+    fun search(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            clearSearch()
+            return
+        }
+        searchJob?.cancel()
+        val sources = state.value.sources.filter(Source::searchable)
+        if (sources.isEmpty()) {
+            mutableState.update { it.copy(search = CatalogState(message = "搜索暂时不可用，请稍后重试", submitted = true)) }
             return
         }
         mutableState.update { it.copy(search = CatalogState(busy = true, submitted = true)) }
         searchJob = viewModelScope.launch {
-            val result = searchCatalog(sources, query.trim())
-            val failedNames = result.failedSources.joinToString("、")
-            val message = when {
-                result.failedSources.size == sources.count(Source::searchable) ->
-                    "所有搜索源请求失败（$failedNames）。请检查网络或在设置中更换视频源。"
-                result.failedSources.isNotEmpty() && result.films.isEmpty() ->
-                    "已响应的视频源没有匹配影片。请求失败的源：$failedNames"
-                result.failedSources.isNotEmpty() -> "以下视频源未响应或返回异常：$failedNames"
-                else -> null
+            val anySuccess = AtomicBoolean(false)
+            coroutineScope {
+                sources.map { source ->
+                    async {
+                        try {
+                            val found = catalog.search(source, clean)
+                            anySuccess.set(true)
+                            if (found.isNotEmpty()) {
+                                mutableState.update { current ->
+                                    if (!current.search.submitted) current
+                                    else current.copy(
+                                        search = CatalogState(
+                                            films = mergeFilms(current.search.films, found),
+                                            busy = false,
+                                            submitted = true,
+                                        ),
+                                    )
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 静默忽略单个异常源
+                        }
+                    }
+                }.awaitAll()
             }
-            mutableState.update { it.copy(search = CatalogState(result.films, message = message, submitted = true)) }
+            mutableState.update { current ->
+                if (!current.search.submitted) current
+                else current.copy(
+                    search = current.search.copy(
+                        busy = false,
+                        submitted = true,
+                        message = if (!anySuccess.get() && current.search.films.isEmpty()) {
+                            "搜索暂时不可用，请检查网络后重试"
+                        } else null,
+                    ),
+                )
+            }
         }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        mutableState.update { it.copy(search = CatalogState()) }
     }
 
     fun browse(source: Source, page: Int = 1, categoryId: String? = null) {
@@ -119,7 +325,7 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
                 throw cancelled
             } catch (_: Exception) {
                 mutableState.update {
-                    it.copy(browse = CatalogState(message = "视频源加载失败，请切换源或重试", submitted = true))
+                    it.copy(browse = CatalogState(message = "内容加载失败，请重试", submitted = true))
                 }
             }
         }
@@ -132,21 +338,118 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
             return
         }
         mutableState.update { it.copy(playback = PlaybackState(film, busy = true)) }
+        loadCandidate(film, record = record, preferredEpisode = null, failedUrls = emptySet())
+    }
+
+    fun fallbackPlayback(failedEpisode: Episode): Boolean {
+        val current = state.value.playback ?: return false
+        if (current.film.isDirect) return false
+        val failedUrl = current.activeSourceUrl ?: current.film.source.url
+        val updatedFailed = current.failedSourceUrls + failedUrl
+        val remaining = current.film.allCandidates().filterNot { it.source.url in updatedFailed }
+        if (remaining.isEmpty()) {
+            mutableState.update {
+                it.copy(playback = current.copy(failedSourceUrls = updatedFailed))
+            }
+            return false
+        }
+        val preferredIndex = current.detail?.episodes?.indexOfFirst { it.url == failedEpisode.url } ?: -1
+        mutableState.update {
+            it.copy(
+                playback = current.copy(
+                    episode = null,
+                    busy = true,
+                    message = null,
+                    failedSourceUrls = updatedFailed,
+                ),
+            )
+        }
+        loadCandidate(
+            film = current.film,
+            record = null,
+            preferredEpisode = failedEpisode,
+            preferredIndex = preferredIndex,
+            failedUrls = updatedFailed,
+        )
+        return true
+    }
+
+    private fun loadCandidate(
+        film: Film,
+        record: WatchRecord?,
+        preferredEpisode: Episode?,
+        preferredIndex: Int = -1,
+        failedUrls: Set<String>,
+    ) {
+        detailJob?.cancel()
         detailJob = viewModelScope.launch {
-            try {
-                val detail = catalog.detail(film)
-                val previous = record ?: state.value.history.firstOrNull { it.film.key == film.key }
-                val resumed = detail.episodes.firstOrNull { it.url == previous?.episode?.url }
-                val episode = resumed ?: detail.episodes.firstOrNull()
-                val position = if (resumed == null) 0L else previous?.positionMs ?: 0L
-                mutableState.update {
-                    it.copy(playback = PlaybackState(film, detail, episode, position))
+            val candidates = film.allCandidates().filterNot { it.source.url in failedUrls }
+            val tried = failedUrls.toMutableSet()
+            var lastDetail: FilmDetail? = null
+            for (ref in candidates) {
+                tried.add(ref.source.url)
+                try {
+                    val candidateFilm = film.copy(id = ref.id, source = ref.source)
+                    val detail = catalog.detail(candidateFilm)
+                    if (detail.episodes.isNotEmpty()) {
+                        val previous = record ?: state.value.history.firstOrNull { it.film.key == film.key }
+                        val episode = when {
+                            preferredEpisode != null -> {
+                                detail.episodes.firstOrNull { it.title == preferredEpisode.title }
+                                    ?: detail.episodes.getOrNull(preferredIndex)
+                                    ?: detail.episodes.firstOrNull()
+                            }
+                            else -> detail.episodes.firstOrNull { it.url == previous?.episode?.url }
+                                ?: detail.episodes.firstOrNull()
+                        }
+                        val position = if (preferredEpisode != null) {
+                            0L
+                        } else if (episode?.url == previous?.episode?.url) {
+                            previous?.positionMs ?: 0L
+                        } else {
+                            0L
+                        }
+                        mutableState.update {
+                            it.copy(
+                                playback = PlaybackState(
+                                    film = film,
+                                    detail = detail.copy(film = film),
+                                    episode = episode,
+                                    resumePosition = position,
+                                    activeSourceUrl = ref.source.url,
+                                    failedSourceUrls = failedUrls,
+                                ),
+                            )
+                        }
+                        return@launch
+                    }
+                    lastDetail = detail.copy(film = film)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // 静默切换至同片名备用来源
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
+            }
+            if (lastDetail != null) {
                 mutableState.update {
-                    it.copy(playback = PlaybackState(film, message = "影片详情加载失败，请重试"))
+                    it.copy(
+                        playback = PlaybackState(
+                            film = film,
+                            detail = lastDetail,
+                            message = "暂无可播放剧集",
+                            failedSourceUrls = tried,
+                        ),
+                    )
+                }
+            } else {
+                mutableState.update {
+                    it.copy(
+                        playback = PlaybackState(
+                            film = film,
+                            message = "影片暂时无法播放，请重试",
+                            failedSourceUrls = tried,
+                        ),
+                    )
                 }
             }
         }
@@ -211,13 +514,16 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
     fun removeSource(source: Source) = updateSources(state.value.sources.filterNot { it.url == source.url })
 
     private fun updateSources(sources: List<Source>) {
+        homeJob?.cancel()
         browseJob?.cancel()
         categoriesJob?.cancel()
         searchJob?.cancel()
+        sourceCategoriesCache.clear()
         library.saveSources(sources)
         mutableState.update {
             it.copy(
                 sources = sources,
+                home = CatalogState(),
                 search = CatalogState(),
                 browse = CatalogState(),
                 page = null,
@@ -227,6 +533,6 @@ class NextTvModel(private val catalog: Catalog, private val library: Library) : 
                 browsePage = 1,
             )
         }
+        loadHome(state.value.homeCategory)
     }
 }
-

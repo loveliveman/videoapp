@@ -447,6 +447,7 @@ fun PlaybackScreen(
     onEpisode: (Episode) -> Unit,
     onRetry: () -> Unit,
     onProgress: (Episode, Long) -> Unit,
+    onPlaybackFailed: ((Episode) -> Boolean)? = null,
     onMediaOrientationChanged: (MediaOrientation) -> Unit = {},
 ) {
     val episode = playback.episode
@@ -491,6 +492,7 @@ fun PlaybackScreen(
                         onBack = if (fullscreen) onFullscreen else onBack,
                         onProgress = onProgress,
                         onError = { error = it },
+                        onPlaybackFailed = onPlaybackFailed,
                         onMediaOrientationChanged = onMediaOrientationChanged,
                         modifier = Modifier.fillMaxSize(),
                     )

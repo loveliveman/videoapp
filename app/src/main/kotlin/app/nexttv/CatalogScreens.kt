@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.nexttv.domain.Film
+import app.nexttv.domain.HomeCategory
 import app.nexttv.domain.Source
 import app.nexttv.domain.WatchRecord
 import coil.compose.AsyncImage
@@ -114,8 +116,11 @@ private val PlaceholderPosterBrush = Brush.linearGradient(
 fun HomeScreen(
     state: ScreenState,
     onSearch: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onSelectCategory: (HomeCategory) -> Unit,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     bottomPadding: Dp,
-    onBrowse: () -> Unit,
     onFilm: (Film) -> Unit,
     onResume: (WatchRecord) -> Unit,
 ) {
@@ -129,6 +134,23 @@ fun HomeScreen(
             onSearch(query)
         }
     }
+    LaunchedEffect(state.homeCategory, state.search.submitted) {
+        if (!state.search.submitted) {
+            grid.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(grid, state.search.submitted, state.homeHasMore, state.homeLoadingMore, state.home.busy) {
+        if (state.search.submitted) return@LaunchedEffect
+        snapshotFlow {
+            val info = grid.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            if (total > 0 && lastVisible >= total - 4 && state.homeHasMore && !state.homeLoadingMore && !state.home.busy) {
+                onLoadMore()
+            }
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(148.dp),
         state = grid,
@@ -139,77 +161,53 @@ fun HomeScreen(
     ) {
         wide {
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(colors.primary),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(colors.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            "无限观影",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onBackground,
-                        )
-                    }
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
+                Text(
+                    "无限观影",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onBackground,
+                )
             }
         }
         wide {
             Column(
                 Modifier.fillMaxWidth()
-                    .shadow(8.dp, HeroShape, ambientColor = Color(0x4031211B), spotColor = Color(0x4031211B))
+                    .shadow(6.dp, HeroShape, ambientColor = Color(0x4031211B), spotColor = Color(0x4031211B))
                     .clip(HeroShape)
                     .background(HeroBrush)
                     .border(1.dp, Color(0x28FFFFFF), HeroShape)
-                    .padding(20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Surface(
-                    shape = PillShape,
-                    color = Color(0x29FFFFFF),
-                ) {
-                    Text(
-                        "CINEMA SELECTION",
-                        color = Color(0xFFFDE8D7),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
                 Text(
                     "光影特集",
-                    fontSize = 36.sp,
+                    fontSize = 24.sp,
                     color = Color(0xFFFFF8F0),
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
+                    letterSpacing = 0.8.sp,
                 )
-                Text(
-                    "发现精彩影片，随时续播你的片单",
-                    fontSize = 13.sp,
-                    color = Color(0xD9F7E4D4),
-                    fontStyle = FontStyle.Normal,
-                )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = {
+                        query = it
+                        if (it.isBlank() && state.search.submitted) onClearSearch()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
                         Text("搜索影片名称、演员或关键词", color = Color(0xFF8C7B6B))
@@ -223,9 +221,13 @@ fun HomeScreen(
                     },
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (query.isNotEmpty()) {
+                            if (query.isNotEmpty() || state.search.submitted) {
                                 IconButton(
-                                    onClick = { query = "" },
+                                    onClick = {
+                                        query = ""
+                                        focus.clearFocus()
+                                        onClearSearch()
+                                    },
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
@@ -262,6 +264,38 @@ fun HomeScreen(
             }
         }
         if (!state.search.submitted) {
+            wide(contentType = "home_categories") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(HomeCategory.entries, key = { it.name }, contentType = { "home_category" }) { category ->
+                        val selected = state.homeCategory == category
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectCategory(category) },
+                            label = {
+                                Text(
+                                    category.label,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            shape = PillShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = Color.White,
+                                containerColor = colors.surface,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = CardBorderColor,
+                                selectedBorderColor = Color.Transparent,
+                            ),
+                        )
+                    }
+                }
+            }
             state.history.firstOrNull()?.let { record ->
                 wide {
                     SectionTitle(
@@ -271,14 +305,82 @@ fun HomeScreen(
                 }
                 wide { HistoryRow(record) { onResume(record) } }
             }
-        } else {
             wide {
                 SectionTitle(
-                    "搜索结果",
-                    subtitle = if (!state.search.busy && state.search.films.isNotEmpty()) {
-                        "共找到 ${state.search.films.size} 部影片"
+                    if (state.homeCategory == HomeCategory.ALL) "精选片单" else "${state.homeCategory.label}精选",
+                    subtitle = if (!state.home.busy && state.home.films.isNotEmpty()) {
+                        "汇聚热门内容 · 持续更新"
                     } else null,
                 )
+            }
+            catalogResults(state.home, onFilm)
+            if (state.home.message != null && state.home.films.isEmpty()) {
+                wide {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Button(onClick = onRefresh, shape = PillShape) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("重试加载")
+                        }
+                    }
+                }
+            }
+            if (state.homeLoadingMore) {
+                wide(contentType = "loading_more") {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                "加载更多…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else if (!state.home.busy && !state.homeHasMore && state.home.films.isNotEmpty()) {
+                wide(contentType = "end_hint") {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "已展示全部内容",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+            }
+        } else {
+            wide {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    SectionTitle(
+                        "搜索结果",
+                        subtitle = if (!state.search.busy && state.search.films.isNotEmpty()) {
+                            "共找到 ${state.search.films.size} 部影片"
+                        } else null,
+                    )
+                    TextButton(
+                        onClick = {
+                            query = ""
+                            focus.clearFocus()
+                            onClearSearch()
+                        },
+                    ) {
+                        Text("返回推荐")
+                    }
+                }
             }
             catalogResults(state.search, onFilm)
         }

@@ -14,8 +14,7 @@ class LocalLibrary(context: Context) : Library {
     @Volatile
     private var cachedHistory: List<WatchRecord>? = null
 
-    override fun sources(): List<Source> =
-        if (preferences.contains("sources")) read("sources", ::sourceFromJson) else defaultSources
+    override fun sources(): List<Source> = defaultSources
 
     override fun saveSources(sources: List<Source>) = write("sources", sources.map(::sourceJson))
 
@@ -82,9 +81,10 @@ class LocalLibrary(context: Context) : Library {
     )
 
     private val defaultSources = listOf(
+        Source("非凡资源", "https://cj.ffzyapi.com/api.php/provide/vod/"),
         Source("魔都资源", "https://www.mdzyapi.com/api.php/provide/vod"),
-        Source("天涯资源", "https://ty.tyyszy5.com/api.php/provide/vod/", searchable = false),
-        Source("电影天堂", "https://caiji.dyttzyapi.com/api.php/provide/vod"),
         Source("如意云", "https://cj.rycjapi.com/api.php/provide/vod"),
+        Source("量子资源", "https://cj.lziapi.com/api.php/provide/vod/"),
+        Source("暴风资源", "https://bfzyapi.com/api.php/provide/vod/"),
     )
 }

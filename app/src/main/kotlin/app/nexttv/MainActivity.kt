@@ -171,6 +171,7 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean, MediaOrientation)
             onEpisode = model::selectEpisode,
             onRetry = { model.open(playback.film) },
             onProgress = { episode, position -> model.saveProgress(playback.film, episode, position) },
+            onPlaybackFailed = model::fallbackPlayback,
             onMediaOrientationChanged = { mediaOrientation = it },
         )
         return
@@ -191,9 +192,13 @@ private fun NextTv(model: NextTvModel, onFullscreen: (Boolean, MediaOrientation)
                         BrowseScreen(state, { browse = false }, model::browse) { model.open(it) }
                     } else when (tab) {
                         Tab.Home -> HomeScreen(
-                            state, model::search,
+                            state = state,
+                            onSearch = model::search,
+                            onClearSearch = model::clearSearch,
+                            onSelectCategory = model::selectHomeCategory,
+                            onRefresh = model::refreshHome,
+                            onLoadMore = model::loadMoreHome,
                             bottomPadding = dockClearance,
-                            onBrowse = { },
                             onFilm = { model.open(it) },
                             onResume = { model.open(it.film, it) },
                         )
